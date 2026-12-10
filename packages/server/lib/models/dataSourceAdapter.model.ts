@@ -237,7 +237,7 @@ export abstract class DataSourceAdapter {
 
     filterItems.forEach(filterItem => {
       const nestedTableKeyItem = filterItem.nestedTableKey?.[0];
-      this.assertColumnCanBeFiltered(nestedTableKeyItem?.table ?? mainTable, filterItem.column);
+      this.assertColumnCanBeFiltered(mainTableSchema, nestedTableKeyItem, filterItem.column, databaseSchema);
 
       // TODO: Make so that joins set were containing 
       // not just table names, but also the join conditions.
@@ -283,10 +283,39 @@ export abstract class DataSourceAdapter {
     });
   }
 
-  private assertColumnCanBeFiltered(table: string, column: string) {
-    const tableConfig = this.tablesConfig?.[table];
-    if (tableConfig?.excluded || tableConfig?.excludedColumns?.includes(column)) {
-      throw new Error(`Column ${table}.${column} is not available for filtering`);
+  private assertColumnCanBeFiltered(
+    mainTableSchema: RelationalDatabaseSchemaTable,
+    nestedTableKeyItem: NonNullable<FilterItem['nestedTableKey']>[number] | undefined,
+    column: string,
+    databaseSchema: RelationalDatabaseSchema
+  ) {
+    const reject = () => {
+      throw new Error(`Column ${column} is not available for filtering`);
+    };
+
+    let targetTable = mainTableSchema;
+    if (nestedTableKeyItem) {
+      const foreignTable = databaseSchema.tables.find(t => t.name === nestedTableKeyItem.table);
+      const isJoinable = nestedTableKeyItem.childForeignKey
+        ? mainTableSchema.columns.some(
+            col => col.name === nestedTableKeyItem.childForeignKey && col.foreignKey?.table === nestedTableKeyItem.table
+          )
+        : nestedTableKeyItem.parentForeignKey
+          ? foreignTable?.columns.some(
+              col => col.name === nestedTableKeyItem.parentForeignKey && col.foreignKey?.table === mainTableSchema.name
+            )
+          : false;
+      if (!foreignTable || !isJoinable) reject();
+      targetTable = foreignTable!;
+    }
+
+    const tableConfig = this.tablesConfig?.[targetTable.name];
+    if (
+      tableConfig?.excluded ||
+      tableConfig?.excludedColumns?.includes(column) ||
+      !targetTable.columns.some(col => col.name === column)
+    ) {
+      reject();
     }
   }
 
