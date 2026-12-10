@@ -237,6 +237,7 @@ export abstract class DataSourceAdapter {
 
     filterItems.forEach(filterItem => {
       const nestedTableKeyItem = filterItem.nestedTableKey?.[0];
+      this.assertColumnCanBeFiltered(mainTableSchema, nestedTableKeyItem, filterItem.column, databaseSchema);
 
       // TODO: Make so that joins set were containing 
       // not just table names, but also the join conditions.
@@ -280,6 +281,42 @@ export abstract class DataSourceAdapter {
         this.applyFilterCondition(query, filterItem, `main.${filterItem.column}`);
       }
     });
+  }
+
+  private assertColumnCanBeFiltered(
+    mainTableSchema: RelationalDatabaseSchemaTable,
+    nestedTableKeyItem: NonNullable<FilterItem['nestedTableKey']>[number] | undefined,
+    column: string,
+    databaseSchema: RelationalDatabaseSchema
+  ) {
+    const reject = () => {
+      throw new Error(`Column ${column} is not available for filtering`);
+    };
+
+    let targetTable = mainTableSchema;
+    if (nestedTableKeyItem) {
+      const foreignTable = databaseSchema.tables.find(t => t.name === nestedTableKeyItem.table);
+      const isJoinable = nestedTableKeyItem.childForeignKey
+        ? mainTableSchema.columns.some(
+            col => col.name === nestedTableKeyItem.childForeignKey && col.foreignKey?.table === nestedTableKeyItem.table
+          )
+        : nestedTableKeyItem.parentForeignKey
+          ? foreignTable?.columns.some(
+              col => col.name === nestedTableKeyItem.parentForeignKey && col.foreignKey?.table === mainTableSchema.name
+            )
+          : false;
+      if (!foreignTable || !isJoinable) reject();
+      targetTable = foreignTable!;
+    }
+
+    const tableConfig = this.tablesConfig?.[targetTable.name];
+    if (
+      tableConfig?.excluded ||
+      tableConfig?.excludedColumns?.includes(column) ||
+      !targetTable.columns.some(col => col.name === column)
+    ) {
+      reject();
+    }
   }
 
   abstract applyFilterCondition(
@@ -386,8 +423,16 @@ export abstract class DataSourceAdapter {
     if (input.getByForeignRecord) {
       const { relationship, recordPrimaryKeyValue } = input.getByForeignRecord;
       if (relationship.relation === 'oneToMany' && relationship.targetTableForeignKeyColumn) {
-        query.where(relationship.targetTableForeignKeyColumn, recordPrimaryKeyValue);
-        countQuery?.where(relationship.targetTableForeignKeyColumn, recordPrimaryKeyValue);
+        const column = relationship.targetTableForeignKeyColumn;
+        const tableConfig = this.tablesConfig?.[tableSchema.name];
+        if (
+          tableConfig?.excludedColumns?.includes(column) ||
+          !tableSchema.columns.some(col => col.name === column)
+        ) {
+          throw new Error(`Column ${column} is not available for filtering`);
+        }
+        query.where(`main.${column}`, recordPrimaryKeyValue);
+        countQuery?.where(`main.${column}`, recordPrimaryKeyValue);
       }
     }
 
