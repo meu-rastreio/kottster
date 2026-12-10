@@ -237,6 +237,7 @@ export abstract class DataSourceAdapter {
 
     filterItems.forEach(filterItem => {
       const nestedTableKeyItem = filterItem.nestedTableKey?.[0];
+      this.assertColumnCanBeFiltered(nestedTableKeyItem?.table ?? mainTable, filterItem.column);
 
       // TODO: Make so that joins set were containing 
       // not just table names, but also the join conditions.
@@ -280,6 +281,13 @@ export abstract class DataSourceAdapter {
         this.applyFilterCondition(query, filterItem, `main.${filterItem.column}`);
       }
     });
+  }
+
+  private assertColumnCanBeFiltered(table: string, column: string) {
+    const tableConfig = this.tablesConfig?.[table];
+    if (tableConfig?.excluded || tableConfig?.excludedColumns?.includes(column)) {
+      throw new Error(`Column ${table}.${column} is not available for filtering`);
+    }
   }
 
   abstract applyFilterCondition(
