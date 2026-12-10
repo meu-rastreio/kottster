@@ -423,8 +423,16 @@ export abstract class DataSourceAdapter {
     if (input.getByForeignRecord) {
       const { relationship, recordPrimaryKeyValue } = input.getByForeignRecord;
       if (relationship.relation === 'oneToMany' && relationship.targetTableForeignKeyColumn) {
-        query.where(relationship.targetTableForeignKeyColumn, recordPrimaryKeyValue);
-        countQuery?.where(relationship.targetTableForeignKeyColumn, recordPrimaryKeyValue);
+        const column = relationship.targetTableForeignKeyColumn;
+        const tableConfig = this.tablesConfig?.[tableSchema.name];
+        if (
+          tableConfig?.excludedColumns?.includes(column) ||
+          !tableSchema.columns.some(col => col.name === column)
+        ) {
+          throw new Error(`Column ${column} is not available for filtering`);
+        }
+        query.where(`main.${column}`, recordPrimaryKeyValue);
+        countQuery?.where(`main.${column}`, recordPrimaryKeyValue);
       }
     }
 
